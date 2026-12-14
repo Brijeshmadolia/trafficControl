@@ -1,0 +1,77 @@
+services:
+  source:
+    build:
+      context: .
+      dockerfile: Dockerfile.tools
+    image: tc-lab-tools:latest
+    container_name: tc-source
+    command: ["/bin/sh", "-c", "ip route replace 10.10.2.0/24 via 10.10.1.2 && sleep infinity"]
+    networks:
+      ingress:
+        ipv4_address: 10.10.1.10
+    cap_add: [NET_ADMIN]
+    tty: true
+
+  upf:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: alpine-tc-upf-lab:latest
+    container_name: tc-upf
+    hostname: tc-upf
+    privileged: true
+    cap_add: [NET_ADMIN, NET_RAW]
+    sysctls:
+      net.ipv4.ip_forward: "1"
+      net.ipv4.conf.all.rp_filter: "0"
+      net.ipv4.conf.default.rp_filter: "0"
+    networks:
+      ingress:
+        ipv4_address: 10.10.1.2
+      egress:
+        ipv4_address: 10.10.2.2
+    depends_on:
+      - source
+      - sink
+    command: ["-c", "/app/start-upf.sh && sleep infinity"]
+    tty: true
+
+  sink:
+    image: tc-lab-tools:latest
+    container_name: tc-sink
+    command: ["/bin/sh", "-c", "ip route replace 10.10.1.0/24 via 10.10.2.2 && iperf3 -s"]
+    networks:
+      egress:
+        ipv4_address: 10.10.2.10
+    cap_add: [NET_ADMIN]
+    tty: true
+
+  ingress-monitor:
+    image: tc-lab-tools:latest
+    container_name: tc-ingress-monitor
+    network_mode: "service:source"
+    depends_on: [source]
+    command: ["/bin/sh", "-c", "sleep infinity"]
+    tty: true
+
+  egress-monitor:
+    image: tc-lab-tools:latest
+    container_name: tc-egress-monitor
+    network_mode: "service:sink"
+    depends_on: [sink]
+    command: ["/bin/sh", "-c", "sleep infinity"]
+    tty: true
+
+networks:
+  ingress:
+    name: tc-lab-ingress
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.1.0/24
+  egress:
+    name: tc-lab-egress
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.2.0/24
